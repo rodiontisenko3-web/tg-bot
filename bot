@@ -1,0 +1,75 @@
+import telebot
+from platformdirs import user_data_path
+from telebot import types
+
+token = '7919321450:AAFDywmciY3jcNuMzGatGu8bsTBpBQiTg0s'
+RECIPIENT_ID = '1032655401'
+user_data={}
+bot = telebot.TeleBot(token)
+keyboard_actions = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True)
+button1 = types.KeyboardButton('Ремонт техники и оборудования')
+button2 = types.KeyboardButton('Консультация')
+keyboard_actions.add(button1, button2)
+phone_keyboard = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True)
+phone_button = types.KeyboardButton('Отправить номер телефона', request_contact=True)
+phone_keyboard.add(phone_button)
+
+@bot.message_handler(commands=['start'])
+def start(message):
+    bot.send_message(message.chat.id, 'Выберите действие:',reply_markup=keyboard_actions)
+
+
+
+@bot.message_handler(func=lambda msg: msg.text in ['Ремонт техники и оборудования', 'Консультация'])
+def select_service_category(message):
+    chat_id = message.chat.id
+    category = message.text
+    if chat_id not in user_data:
+        user_data[chat_id] = {}
+    user_data[chat_id]['category'] = category
+    bot.send_message(message.chat.id, f'Вы выбрали: *{category}*\n\n''Пожалуйста, опишите вашу задачу подробнее(например, модель устройства, желаемый вид, вопрос для консультации):', parse_mode='Markdown',reply_markup=types.ReplyKeyboardRemove())
+
+@bot.message_handler(func=lambda msg: True, content_types=['text'])
+def get_service_details(message):
+    chat_id = message.chat.id
+    if chat_id not in user_data or 'category' not in user_data[chat_id]:
+        bot.send_message(chat_id, 'Сначала выбирите категорию услуги /start')
+        return
+    details = message.text.strip()
+    if len(details) < 10:
+        bot.send_message(chat_id, 'Описание слишком короткое. Пожалуйста, расскажите подробнее о вашей задаче (минимум 10 символов).')
+        return
+    user_data[chat_id]['details'] = details
+    bot.send_message(chat_id, 'Спасибо! Теперь отправьте ваш номер телефона для связи:', reply_markup=phone_keyboard)
+
+@bot.message_handler(content_types=['contact'])
+def handle_contact(message):
+    chat_id = message.chat.id
+    contact = message.contact
+    phone_number = contact.phone_number
+    user_name = message.from_user.full_name
+    username = message.from_user.username or "Нет username"
+    if chat_id not in user_data:
+        bot.send_message(chat_id, "Ошибка: данные не найдены. Начните заново /start")
+        return
+    category = user_data[chat_id].get('category')
+    details = user_data[chat_id].get('details', 'Не указано')
+
+    channel_message = (f"📒Новый заказ!\n"
+                       f"Пользователь: {user_name} (@{username})\n"
+                       f"Категория: {category}\n"
+                       f"Услуга:\n{details}\n"
+                       f"Телефон: {phone_number}\n"
+                       f"ID чата: {message.chat.id}")
+
+
+
+    try:
+        bot.send_message(RECIPIENT_ID, channel_message)
+        bot.send_message(message.chat.id, 'Спасибо! Ваш заказ оформлен. Мы свяжемся с вами по указанному номеру.',reply_markup=types.ReplyKeyboardRemove())
+    except Exception as e:
+        bot.send_message(message.chat.id, "Ошибка при отправке заказа. Попробуйте позже", reply_markup=types.ReplyKeyboardRemove())
+        print(f"Ошибка отправки:{e}")
+    user_data.pop(chat_id, None)
+
+bot.polling(none_stop=True)
